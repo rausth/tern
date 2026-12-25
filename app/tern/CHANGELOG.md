@@ -13,6 +13,12 @@ versions (`src/changelog.rs`).
 
 ## Unreleased
 
+### Fixed
+
+#### macOS
+
+- Tern opens its window on Macs with older Intel graphics, where it started without one
+
 ## 1.0.4
 
 ### Added
