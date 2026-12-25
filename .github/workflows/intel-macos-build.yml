@@ -1,0 +1,70 @@
+# Temporary, for this fork only: builds an unsigned Tern for Intel Macs and
+# runs the lint and the renderer's tests on Apple silicon.
+name: Intel macOS test build
+
+on:
+   push:
+      branches: [build/intel-macos]
+
+permissions:
+   contents: read
+
+env:
+   CARGO_TERM_COLOR: never
+   CARGO_INCREMENTAL: '0'
+
+jobs:
+   build:
+      name: Tern (x86_64)
+      runs-on: macos-15-intel
+      timeout-minutes: 350
+      env:
+         CARGO_BUILD_JOBS: '2'
+      steps:
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+           with:
+              persist-credentials: false
+         - name: Install Rust
+           run: rustup toolchain install
+         - name: Build
+           run: cargo build -p tern -p tern-tray --release --locked --features luau-jit
+         - name: Bundle
+           run: |
+              set -euo pipefail
+              target/release/tern bundle --helper target/release/tern-tray --out dist
+              codesign --force --deep --sign - --entitlements app/tern/assets/macos-entitlements.plist dist/Tern.app
+              tar -czf Tern-x86_64.tar.gz -C dist Tern.app
+              shasum -a 256 Tern-x86_64.tar.gz
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+           with:
+              name: Tern-x86_64
+              path: Tern-x86_64.tar.gz
+              retention-days: 7
+
+   apple-silicon-tests:
+      name: Renderer tests (arm64)
+      runs-on: macos-15
+      timeout-minutes: 120
+      steps:
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+           with:
+              persist-credentials: false
+         - name: Install Rust
+           run: rustup toolchain install
+         - name: Test
+           run: cargo test --locked --no-fail-fast -p stencil-gfx --lib --test it -- --test-threads=2
+
+   lint:
+      name: Lint (x86_64)
+      runs-on: macos-15-intel
+      timeout-minutes: 120
+      env:
+         CARGO_BUILD_JOBS: '2'
+      steps:
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+           with:
+              persist-credentials: false
+         - name: Install Rust
+           run: rustup toolchain install
+         - name: Clippy
+           run: cargo clippy --locked -p stencil-gfx -p stencil-model --all-targets
