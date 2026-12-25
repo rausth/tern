@@ -1,0 +1,55 @@
+# Temporary, for this fork only: Tern 1.0.4 for Intel Macs with the fix for
+# older Intel graphics, cross-built on Linux as the official packages are.
+name: Tern 1.0.4 for Intel Macs
+
+on:
+   push:
+      branches: [build/tern-1.0.4]
+
+permissions:
+   contents: read
+
+concurrency:
+   group: ${{ github.workflow }}
+   cancel-in-progress: true
+
+jobs:
+   package:
+      name: Tern 1.0.4 (macOS x86_64)
+      runs-on: ubuntu-24.04
+      timeout-minutes: 350
+      env:
+         CARGO_TERM_COLOR: never
+      steps:
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+           with:
+              persist-credentials: false
+         - name: Make room
+           run: |
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+              sudo fallocate -l 16G /swap-tern
+              sudo chmod 600 /swap-tern
+              sudo mkswap /swap-tern
+              sudo swapon /swap-tern
+              df -h / && free -h
+         - name: Install build tools
+           run: |
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends clang lld llvm cmake zlib1g-dev libbz2-dev hfsprogs zip unzip
+         - name: Install Rust
+           run: rustup toolchain install
+         # Without a commit baked in, Tern never replaces itself with an
+         # official build, which lacks the fix.
+         - name: Build and package
+           run: env -u GITHUB_SHA tools/build/package-tern.sh macos-x86_64 1.0.4 dist
+         - name: Checksums
+           run: cd dist && ls -la && sha256sum Tern-1.0.4-macos-x86_64.zip Tern-1.0.4-macos-x86_64.dmg
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+           with:
+              name: Tern-1.0.4-macos-x86_64
+              path: |
+                 dist/Tern-1.0.4-macos-x86_64.dmg
+                 dist/Tern-1.0.4-macos-x86_64.zip
+              if-no-files-found: error
+              compression-level: 0
+              retention-days: 14
