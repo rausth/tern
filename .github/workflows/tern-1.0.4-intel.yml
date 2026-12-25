@@ -15,11 +15,18 @@ concurrency:
 
 jobs:
    package:
-      name: Tern 1.0.4 (macOS x86_64)
+      name: Tern 1.0.4 (macOS x86_64, ${{ matrix.lto }} LTO)
+      strategy:
+         fail-fast: false
+         matrix:
+            # thin is what the official packages use; off needs less memory.
+            lto: [thin, 'off']
       runs-on: ubuntu-24.04
       timeout-minutes: 350
       env:
          CARGO_TERM_COLOR: never
+         CARGO_BUILD_JOBS: 2
+         CARGO_PROFILE_CI_LTO: ${{ matrix.lto }}
       steps:
          - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
            with:
@@ -40,13 +47,25 @@ jobs:
            run: rustup toolchain install
          # Without a commit baked in, Tern never replaces itself with an
          # official build, which lacks the fix.
+         # The build gets its own memory limit: running out ends the build with
+         # a log, where it used to take the whole machine down.
          - name: Build and package
-           run: env -u GITHUB_SHA tools/build/package-tern.sh macos-x86_64 1.0.4 dist
+           run: |
+              (while sleep 60; do
+                 echo "[$(date +%T)] $(free -m | awk '/Mem:/{m=$3"/"$2} /Swap:/{s=$3"/"$2} END{print "memory "m" swap "s" MB"}') disk free $(df -h --output=avail / | tail -1) top: $(ps -eo rss,args --sort=-rss | awk 'NR==2{r=$1; n="-"; for(i=2;i<NF;i++) if($i=="--crate-name") n=$(i+1); print int(r/1024)" MB "n}')"
+              done) &
+              monitor=$!
+              trap 'kill $monitor' EXIT
+              sudo systemd-run --scope --quiet -p MemoryMax=13G -p MemorySwapMax=15G -p CPUWeight=50 \
+                 --uid="$(id -u)" --gid="$(id -g)" \
+                 env -u GITHUB_SHA HOME="$HOME" PATH="$PATH" CI=true CARGO_TERM_COLOR=never \
+                 CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS" CARGO_PROFILE_CI_LTO="$CARGO_PROFILE_CI_LTO" \
+                 tools/build/package-tern.sh macos-x86_64 1.0.4 dist
          - name: Checksums
            run: cd dist && ls -la && sha256sum Tern-1.0.4-macos-x86_64.zip Tern-1.0.4-macos-x86_64.dmg
          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
            with:
-              name: Tern-1.0.4-macos-x86_64
+              name: Tern-1.0.4-macos-x86_64-lto-${{ matrix.lto }}
               path: |
                  dist/Tern-1.0.4-macos-x86_64.dmg
                  dist/Tern-1.0.4-macos-x86_64.zip
